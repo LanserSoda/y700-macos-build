@@ -9,10 +9,10 @@ Usage: python3 fix-build.py PATH/TO/y700-gen3-macos
 from pathlib import Path
 import sys
 
-OLD = """    if "with_tools.contains('freedreno')," not in mb_txt:
+OLD = r"""    if "with_tools.contains('freedreno')," not in mb_txt:
         anchor = "with_gfx_compute = [\n"
 """
-NEW = """    anchor = "with_gfx_compute = [\n"
+NEW = r"""    anchor = "with_gfx_compute = [\n"
     if anchor + "  with_tools.contains('freedreno'),\n" not in mb_txt:
 """
 
