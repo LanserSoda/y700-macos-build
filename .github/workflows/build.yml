@@ -11,7 +11,7 @@ on:
   # A change to the build starts a trial build by itself; mode is empty then, which counts as test.
   push:
     branches: [main]
-    paths: [".github/workflows/build.yml", "tools/step.py"]
+    paths: [".github/workflows/build.yml", ".github/trial", "tools/step.py"]
   workflow_dispatch:
     inputs:
       mode:

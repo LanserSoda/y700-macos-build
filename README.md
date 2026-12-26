@@ -12,11 +12,15 @@
 1. 在“关于平板”核对型号、容量和系统版本。
 2. GitHub 上新建一个**公开**仓库（公开仓库的标准云端 Mac 免费），上传本目录。
 3. Actions → build → Run workflow，`mode` 选 `test`。它不需要平板上的任何文件，用来验证云端能不能编译。
-4. 准备与系统版本一致的官方 9008 线刷包（`TB321FU_ZUX_1.5.10.184`）。它既是救砖底牌，也是固件来源。
-5. 在 WSL 里用作者的 `scripts/extract-tb321fu-blobs.py` 从线刷包提取 24 个固件：
-   - `--stock-image-dir <线刷包>/image`：Wi-Fi、蓝牙、音频
-   - `--vendor-dir <解包后的 vendor>`：显卡、触控、视频等；要先从 `super` 镜像解出 `vendor` 分区
-   - `--verify-only`：必须显示 24/24 OK
+4. 从联想官方服务器下载国行 1.5.10.184 完整包（6.8 GB）：
+   <https://ota-cdn.lenovo.com/firmware/202629135222236-2821.zip>。它是固件来源，**不能**用于 9008 救砖。
+5. 提取 24 个固件，必须显示 `24 of 24 firmware files match the manifest`：
+
+   ```sh
+   python -I tools/ota-extract.py ota.zip parts vendor modem bluetooth
+   python -I tools/collect-firmware.py parts proprietary-files.txt vendor_blobs
+   ```
+
 6. 生成密钥并加密固件，在存放 `vendor_blobs` 的目录里运行：
 
    ```sh
@@ -37,6 +41,8 @@
 **到这里镜像齐全、校验通过，才进入阶段 B。**
 
 ## 阶段 B：动平板（会清空安卓数据）
+
+开始之前，另外准备好同版本的 9008 救砖包（`TB321FU_ZUX_1.5.10.184_Tool`）。
 
 每一步都先看作者的 `docs/FIRST_TIME_INSTALL.md`，所有命令都带 `-s <序列号>`。
 
