@@ -8,6 +8,10 @@
 name: build
 
 on:
+  # A change to the build starts a trial build by itself; mode is empty then, which counts as test.
+  push:
+    branches: [main]
+    paths: [".github/workflows/build.yml", "tools/step.py"]
   workflow_dispatch:
     inputs:
       mode:
@@ -26,7 +30,7 @@ permissions:
 
 concurrency:
   group: build
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   DEVICE_COMMIT: f78e8eb03a681efae1cf6eb72403fcc3deddf458
@@ -62,8 +66,19 @@ jobs:
           done
           [ -n "${dev:-}" ] || { ls -d /Applications/Xcode*; echo "::error::Xcode 27.3 not found"; exit 1; }
           echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+          echo "STEP=python3 $GITHUB_WORKSPACE/kit/tools/step.py" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$dev" xcrun --sdk macosx --show-sdk-version
           DEVELOPER_DIR="$dev" xcrun --sdk iphoneos --show-sdk-version
+          sudo xcode-select -s "$dev"
+          # Apple's images need about 60 GB: drop the other Xcode versions, the simulators and the Android SDK.
+          df -h "$GITHUB_WORKSPACE"
+          keep=$(cd "$dev/../.." && pwd -P)
+          for app in /Applications/Xcode*.app; do
+            [ -L "$app" ] || [ "$(cd "$app" && pwd -P)" = "$keep" ] || sudo rm -rf "$app"
+          done
+          xcrun simctl runtime delete all || true
+          sudo rm -rf "$HOME/Library/Android" "$HOME/Library/Developer/CoreSimulator"
+          xcrun --sdk macosx --find clang
           df -h "$GITHUB_WORKSPACE"
 
       - name: tools
@@ -126,7 +141,7 @@ jobs:
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          env -u SDKROOT python3 scripts/build-tb321fu-uefi.py 2>&1 | tee "$GITHUB_WORKSPACE/logs/uefi.log"
+          $STEP uefi python3 scripts/build-tb321fu-uefi.py
 
       - name: tablet firmware
         if: inputs.mode == 'full'
@@ -148,65 +163,62 @@ jobs:
         working-directory: ws/refs/UniXNU
         run: |
           set -euo pipefail
-          env -u SDKROOT ./unixnu build kernel --os macos-27 2>&1 | tee "$GITHUB_WORKSPACE/logs/kernel.log"
+          $STEP kernel ./unixnu build kernel --os macos-27
 
       - name: Metal driver
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode == 'test' || success()) }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          env -u SDKROOT python3 scripts/build-tb321fu-native-metal.py 2>&1 | tee "$GITHUB_WORKSPACE/logs/metal.log"
+          $STEP metal python3 scripts/build-tb321fu-native-metal.py
 
       - name: desktop tools
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode == 'test' || success()) }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          env -u SDKROOT python3 scripts/build-tb321fu-ux-tools.py 2>&1 | tee "$GITHUB_WORKSPACE/logs/ux.log"
-          env -u SDKROOT python3 scripts/stage-tb321fu-gate2-runtime.py 2>&1 | tee "$GITHUB_WORKSPACE/logs/runtime.log"
+          $STEP ux python3 scripts/build-tb321fu-ux-tools.py
+          $STEP runtime python3 scripts/stage-tb321fu-gate2-runtime.py
 
       - name: Wi-Fi runtime
         if: inputs.mode == 'full'
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          env -u SDKROOT python3 scripts/stage-tb321fu-wifi-runtime.py .cache/tb321fu-wifi-stage 2>&1 \
-            | tee "$GITHUB_WORKSPACE/logs/wifi.log"
+          $STEP wifi python3 scripts/stage-tb321fu-wifi-runtime.py .cache/tb321fu-wifi-stage
 
       - name: macOS system image
         id: system
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode == 'test' || success()) }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/refs/UniXNU
         run: |
           set -euo pipefail
           # The first pass downloads Apple's disk images; the second adds the hash tables, which need those images.
-          env -u SDKROOT ./unixnu build userdata --os macos-27 2>&1 | tee "$GITHUB_WORKSPACE/logs/system.log"
-          rm -f out/ipsw/26C5035r/*.aea
+          $STEP system ./unixnu build userdata --os macos-27
+          rm -f out/ipsw/26C5035r/*.aea "out/tb321fu/$OS_PROFILE/tb321fu_macos/userdata/userdata-root.img"
           cd ../../y700-gen3-macos
-          env -u SDKROOT python3 scripts/make-tb321fu-macos27-vroots.py --build-userdata 2>&1 \
-            | tee -a "$GITHUB_WORKSPACE/logs/system.log"
+          $STEP system python3 scripts/make-tb321fu-macos27-vroots.py --build-userdata
           df -h "$GITHUB_WORKSPACE"
 
       - name: Data volume template
-        if: ${{ !cancelled() && steps.system.outcome == 'success' && (inputs.mode == 'test' || success()) }}
+        if: ${{ !cancelled() && steps.system.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/y700-gen3-macos
         env:
-          GIB: ${{ inputs.gib }}
+          GIB: ${{ inputs.gib || '150' }}
         run: |
           set -euo pipefail
           if [ "$GIB" = 150 ]; then data=130; else data=13; fi
           echo "DATA=$data" >> "$GITHUB_ENV"
-          env -u SDKROOT python3 scripts/make-macos-data-seed-nosudo.py \
-            ../refs/UniXNU/out/ipsw/26C5035r/141-22233-021.dmg ".cache/data-macos27-${data}g.dbr" --gib "$data" \
-            2>&1 | tee "$GITHUB_WORKSPACE/logs/data.log"
+          $STEP data python3 scripts/make-macos-data-seed-nosudo.py \
+            ../refs/UniXNU/out/ipsw/26C5035r/141-22233-021.dmg ".cache/data-macos27-${data}g.dbr" --gib "$data"
 
       - name: boot images
         if: inputs.mode == 'full'
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          env -u SDKROOT python3 scripts/pack-tb321fu-macos27-gate2.py --tag y700 --autoreset 180 \
-            --data-seed ".cache/data-macos27-${DATA}g.dbr" 2>&1 | tee "$GITHUB_WORKSPACE/logs/pack.log"
+          $STEP pack python3 scripts/pack-tb321fu-macos27-gate2.py --tag y700 --autoreset 180 \
+            --data-seed ".cache/data-macos27-${DATA}g.dbr"
           python3 scripts/check-tb321fu-prereqs.py --image ../out_images/tb321fu_macos27_y700_live.img || true
 
       - name: encrypt
