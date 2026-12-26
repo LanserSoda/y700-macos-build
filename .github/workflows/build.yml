@@ -49,6 +49,14 @@ jobs:
           path: kit
           persist-credentials: false
 
+      - name: choose parts
+        run: |
+          # A trial build runs the parts named in .github/trial; a full build runs them all.
+          if [ "${{ inputs.mode || 'test' }}" = full ]; then parts="uefi metal tools system"
+          else parts=$(sed -n 's/^parts: *//p' kit/.github/trial); fi
+          echo "parts: $parts"
+          echo "PARTS=$parts" >> "$GITHUB_ENV"
+
       - name: check inputs
         if: inputs.mode == 'full'
         env:
@@ -143,6 +151,7 @@ jobs:
           ./unixnu fetch -D ../../y700-gen3-macos --os macos-27
 
       - name: UEFI
+        if: contains(env.PARTS, 'uefi')
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
@@ -171,14 +180,16 @@ jobs:
           $STEP kernel ./unixnu build kernel --os macos-27
 
       - name: Metal driver
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'metal') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
-          $STEP metal python3 scripts/build-tb321fu-native-metal.py
+          $STEP metal python3 scripts/build-tb321fu-native-metal.py || {
+            $STEP metal-libraries bash -c 'cd ../.cache/nm-mesa-macos27-build && find . -name "*.a" -exec ls -l {} + ; exit 1'
+          }
 
       - name: desktop tools
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'tools') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
@@ -194,7 +205,7 @@ jobs:
 
       - name: macOS system image
         id: system
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'system') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
         working-directory: ws/refs/UniXNU
         run: |
           set -euo pipefail

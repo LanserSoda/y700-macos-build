@@ -1,1 +1,3 @@
-Raise this number to start a trial build: 1
+Change this file to start a trial build. Parts: uefi metal tools system.
+parts: metal
+run: 2

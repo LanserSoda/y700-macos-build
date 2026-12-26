@@ -51,6 +51,7 @@ class Remote(io.RawIOBase):
         return len(data)
 
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 remote = Remote(sys.argv[1])
 print(f"size {remote.size}")
 with zipfile.ZipFile(io.BufferedReader(remote, 1 << 18)) as z:
