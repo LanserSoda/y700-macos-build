@@ -1,0 +1,10 @@
+# Never commit the key, unencrypted firmware, backups or images.
+key.txt
+vendor_blobs/
+backup*/
+*.img
+*.mbn
+*.tar
+*.bin
+*.elf
+*.zst
