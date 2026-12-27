@@ -242,6 +242,10 @@ jobs:
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
+          # Apple's own trust caches in one unchanged bundle, in the order of board.toml's trust_components. The packing
+          # script wants it, and neither it nor the guide says how it is made.
+          $STEP trust bash "$GITHUB_WORKSPACE/kit/tools/trust-bundle.sh" ../refs/UniXNU \
+            "$GITHUB_WORKSPACE/ws/refs/UniXNU/out/tb321fu/$OS_PROFILE/tb321fu_macos/apple-trust-26C5035r.bundle"
           $STEP pack python3 scripts/pack-tb321fu-macos27-gate2.py --tag y700 --autoreset 180 \
             --data-seed ".cache/data-macos27-${DATA}g.dbr"
           python3 scripts/check-tb321fu-prereqs.py --image ../out_images/tb321fu_macos27_y700_live.img || true
