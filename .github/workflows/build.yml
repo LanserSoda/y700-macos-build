@@ -8,7 +8,7 @@
 name: build
 
 on:
-  # A change to the build starts a trial build by itself; mode is empty then, which counts as test.
+  # A change to the build starts a build by itself; .github/trial then says which one.
   push:
     branches: [main]
     paths: [".github/workflows/build.yml", ".github/trial", "tools/step.py"]
@@ -51,14 +51,16 @@ jobs:
 
       - name: choose parts
         run: |
-          # A trial build runs the parts named in .github/trial; a full build runs them all.
-          if [ "${{ inputs.mode || 'test' }}" = full ]; then parts="uefi metal tools system"
-          else parts=$(sed -n 's/^parts: *//p' kit/.github/trial); fi
-          echo "parts: $parts"
-          echo "PARTS=$parts" >> "$GITHUB_ENV"
+          # The form decides, or .github/trial when a push started this. A full build runs every part.
+          mode="${{ inputs.mode }}"
+          [ -n "$mode" ] || mode=$(sed -n 's/^mode: *//p' kit/.github/trial)
+          if [ "$mode" = full ]; then parts="uefi metal tools system"
+          else mode=test; parts=$(sed -n 's/^parts: *//p' kit/.github/trial); fi
+          echo "mode: $mode, parts: $parts"
+          { echo "MODE=$mode"; echo "PARTS=$parts"; } >> "$GITHUB_ENV"
 
       - name: check inputs
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         env:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
@@ -152,14 +154,15 @@ jobs:
           ./unixnu fetch -D ../../y700-gen3-macos --os macos-27
 
       - name: UEFI
-        if: contains(env.PARTS, 'uefi')
+        if: ${{ !cancelled() && contains(env.PARTS, 'uefi') && steps.configure.outcome == 'success' }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
           $STEP uefi python3 scripts/build-tb321fu-uefi.py
 
       - name: tablet firmware
-        if: inputs.mode == 'full'
+        id: firmware
+        if: ${{ !cancelled() && env.MODE == 'full' && steps.configure.outcome == 'success' }}
         env:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
@@ -174,14 +177,17 @@ jobs:
           env -u SDKROOT python3 scripts/stage-tb321fu-adreno-fw.py
 
       - name: kernel
-        if: inputs.mode == 'full'
+        if: ${{ !cancelled() && env.MODE == 'full' && steps.firmware.outcome == 'success' }}
         working-directory: ws/refs/UniXNU
         run: |
           set -euo pipefail
+          wifi="$GITHUB_WORKSPACE/ws/y700-gen3-macos/.cache/Ath12kWifi-work"
+          git clone -q "$GITHUB_WORKSPACE/ws/refs/Ath12kWifi" "$wifi"
+          $STEP freebsd bash "$GITHUB_WORKSPACE/kit/tools/fetch-freebsd.sh" "$wifi"
           $STEP kernel ./unixnu build kernel --os macos-27
 
       - name: Metal driver
-        if: ${{ !cancelled() && contains(env.PARTS, 'metal') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'metal') && steps.configure.outcome == 'success' }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
@@ -190,7 +196,7 @@ jobs:
           }
 
       - name: desktop tools
-        if: ${{ !cancelled() && contains(env.PARTS, 'tools') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'tools') && steps.configure.outcome == 'success' }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
@@ -198,15 +204,17 @@ jobs:
           $STEP runtime python3 scripts/stage-tb321fu-gate2-runtime.py
 
       - name: Wi-Fi runtime
-        if: inputs.mode == 'full'
+        if: ${{ !cancelled() && env.MODE == 'full' && steps.firmware.outcome == 'success' }}
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
+          # Apple's own clang: the program is linked for arm64e.
+          PATH="$(dirname "$(xcrun --find clang)"):$PATH"
           $STEP wifi python3 scripts/stage-tb321fu-wifi-runtime.py .cache/tb321fu-wifi-stage
 
       - name: macOS system image
         id: system
-        if: ${{ !cancelled() && contains(env.PARTS, 'system') && steps.configure.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && contains(env.PARTS, 'system') && steps.configure.outcome == 'success' }}
         working-directory: ws/refs/UniXNU
         run: |
           set -euo pipefail
@@ -218,7 +226,7 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
 
       - name: Data volume template
-        if: ${{ !cancelled() && steps.system.outcome == 'success' && (inputs.mode != 'full' || success()) }}
+        if: ${{ !cancelled() && steps.system.outcome == 'success' }}
         working-directory: ws/y700-gen3-macos
         env:
           GIB: ${{ inputs.gib || '150' }}
@@ -230,7 +238,7 @@ jobs:
             ../refs/UniXNU/out/ipsw/26C5035r/141-22233-021.dmg ".cache/data-macos27-${data}g.dbr" --gib "$data"
 
       - name: boot images
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         working-directory: ws/y700-gen3-macos
         run: |
           set -euo pipefail
@@ -239,7 +247,7 @@ jobs:
           python3 scripts/check-tb321fu-prereqs.py --image ../out_images/tb321fu_macos27_y700_live.img || true
 
       - name: encrypt
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         env:
           AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
@@ -260,34 +268,34 @@ jobs:
           ls -l out/boot out/system
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: boot, path: out/boot, retention-days: 14, compression-level: 0, if-no-files-found: error }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-00, path: out/system/system.zst.age.00, retention-days: 14, compression-level: 0, if-no-files-found: error }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-01, path: out/system/system.zst.age.01, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-02, path: out/system/system.zst.age.02, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-03, path: out/system/system.zst.age.03, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-04, path: out/system/system.zst.age.04, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-05, path: out/system/system.zst.age.05, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-06, path: out/system/system.zst.age.06, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-07, path: out/system/system.zst.age.07, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.mode == 'full'
+        if: env.MODE == 'full'
         with: { name: system-08, path: out/system/system.zst.age.08, retention-days: 14, compression-level: 0, if-no-files-found: ignore }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

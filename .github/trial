@@ -1,3 +1,4 @@
-Change this file to start a trial build. Parts: uefi metal tools system.
+Change this file to start a build. mode: test runs the parts named here (uefi metal tools system), full runs all.
+mode: full
 parts: metal
-run: 1227-014300
+run: full-2
