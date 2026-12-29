@@ -142,6 +142,7 @@ jobs:
           ../.cache/nm-mesa-venv/bin/pip install --quiet "meson>=1.3" mako pyyaml packaging
           cp local.toml.example local.toml
           python3 "$GITHUB_WORKSPACE/kit/tools/fix-build.py" .
+          python3 "$GITHUB_WORKSPACE/kit/tools/fix-gpu.py" .
 
       - name: configure
         id: configure
