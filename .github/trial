@@ -1,4 +1,4 @@
 Change this file to start a build. mode: test runs the parts named here (uefi metal tools system), full runs all.
 mode: full
 parts: metal
-run: full-14
+run: full-15
