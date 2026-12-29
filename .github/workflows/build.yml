@@ -184,7 +184,7 @@ jobs:
           set -euo pipefail
           wifi="$GITHUB_WORKSPACE/ws/y700-gen3-macos/.cache/Ath12kWifi-work"
           git clone -q "$GITHUB_WORKSPACE/ws/refs/Ath12kWifi" "$wifi"
-          $STEP freebsd bash "$GITHUB_WORKSPACE/kit/tools/fetch-freebsd.sh" "$wifi"
+          $STEP wifi-sources bash "$GITHUB_WORKSPACE/kit/tools/fetch-wifi-sources.sh" "$wifi"
           $STEP kernel ./unixnu build kernel --os macos-27
 
       - name: Metal driver
