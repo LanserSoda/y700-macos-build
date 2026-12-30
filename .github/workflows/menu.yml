@@ -1,0 +1,36 @@
+# Compile the small dual-boot menu of Nothing1024/y700-gen3-macos (public source, no tablet files, no secret).
+# The result is shown as notices on the public run page, so that it can be fetched without logging in.
+name: menu
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/menu.yml", "tools/build-menu.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVICE_COMMIT: f78e8eb03a681efae1cf6eb72403fcc3deddf458
+
+jobs:
+  menu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { path: kit }
+      - name: tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld llvm
+          clang --version | head -1
+      - name: source
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/Nothing1024/y700-gen3-macos.git port
+          git -C port checkout -q "$DEVICE_COMMIT"
+      - name: compile
+        run: python3 kit/tools/build-menu.py port
